@@ -1,0 +1,22 @@
+[package]
+name = "headwater-game"
+description = "What the things of a map do: signals, triggers, doors, trains"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam = "0.34.4"
+headwater-formats = { path = "../formats" }
+headwater-movement = { path = "../movement" }
+headwater-world = { path = "../world" }
+rapier3d-f64 = "0.36.1"
+
+[dev-dependencies]
+headwater-files = { path = "../files" }
+headwater-render = { path = "../render" }
+headwater-sound = { path = "../sound" }
+headwater-test-game = { path = "../test-game" }
+png = "0.18.1"

@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Line numbers in backtraces, nothing for a debugger: test builds take a fraction of the disk and time.
+[profile.dev]
+debug = "line-tables-only"
+
+# So that the log of a crash names the place, also in the program for Windows, which has no names of functions
+# otherwise. That adds 54 MB to it, or 10 to its package; with lines of the libraries it would be 84 and 17.
+[profile.release]
+debug = "line-tables-only"
+[profile.release.package."*"]
+debug = false
+
+# Tests compute a lot and run in half the time this way. Checks for overflow and `debug_assert` stay on.
+[profile.test]
+opt-level = 1
+
+# Tests play minutes of a game. Without this the libraries for physics take most of their time.
+[profile.dev.package.rapier3d-f64]
+opt-level = 2
+[profile.dev.package.parry3d-f64]
+opt-level = 2
+[profile.dev.package.glam]
+opt-level = 2

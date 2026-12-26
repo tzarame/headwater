@@ -1,0 +1,56 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// Moves the corners of a model to where its bones hold them, so that rays can meet it. The same as
+// `moving.vert`, but every triangle gets corners of its own.
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Numbers {
+    uint at[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Values {
+    float at[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Corners {
+    vec4 at[];
+};
+
+// Must match `Bend` in `rays.rs`.
+layout(push_constant) uniform Bend {
+    Numbers indices;
+    Values vertices;
+    Values bones;
+    Corners corners;
+    uint count;
+} bend;
+
+// Must match `moving::Vertex`.
+const uint NUMBERS = 18;
+const uint SHARES = 14;
+const uint BONES = 17;
+
+void main() {
+    uint corner = gl_GlobalInvocationID.x;
+    if (corner >= bend.count) {
+        return;
+    }
+    uint at = NUMBERS * bend.indices.at[corner];
+    Values from = bend.vertices;
+    uint bones = floatBitsToUint(from.at[at + BONES]);
+    mat3x4 matrix = mat3x4(0.0);
+    for (uint n = 0; n < 3; n++) {
+        uint bone = 12 * (bones >> 8 * n & 0xff);
+        float share = from.at[at + SHARES + n];
+        for (uint row = 0; row < 3; row++) {
+            uint start = bone + 4 * row;
+            matrix[row] += share * vec4(bend.bones.at[start], bend.bones.at[start + 1],
+                                        bend.bones.at[start + 2], bend.bones.at[start + 3]);
+        }
+    }
+    vec3 place = vec4(from.at[at], from.at[at + 1], from.at[at + 2], 1.0) * matrix;
+    vec3 normal = vec4(from.at[at + 3], from.at[at + 4], from.at[at + 5], 0.0) * matrix;
+    normal /= max(length(normal), 0.0001);
+    bend.corners.at[corner] = vec4(place, uintBitsToFloat(packSnorm4x8(vec4(normal, 0.0))));
+}

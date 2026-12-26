@@ -1,0 +1,78 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+// How much of each lamp has reached each sample of the light that a map has baked: once for a map. Rays put
+// their own shadows in place of those then, see `lamps_on_wall` in `map.frag`.
+
+#include "tree.glsl"
+
+layout(local_size_x = 64) in;
+
+// The same buffers. Must match `rays.rs`.
+layout(std430, set = 3, binding = 3) writeonly buffer Results {
+    uint at[];
+} results[BUFFERS];
+
+// Must match `Reach` in `rays.rs`.
+layout(push_constant) uniform Reach {
+    uint first;
+    uint count;
+    // Of the picture with the baked light.
+    uint width;
+} reach;
+
+// Must match `Luxel` in `headwater_world::direct`.
+const uint NUMBERS_OF_LUXEL = 12;
+// Each sample stands for all of its square.
+const int PLACES_OF_LUXEL = 16;
+
+void main() {
+    if (gl_GlobalInvocationID.x >= reach.count) {
+        return;
+    }
+    uint luxel = NUMBERS_OF_LUXEL * (reach.first + gl_GlobalInvocationID.x);
+    vec3 place = triple(LUXELS, luxel);
+    uint face = floatBitsToUint(number_at(LUXELS, luxel + 3));
+    // As long as half of the square is wide.
+    vec3 normal = triple(LUXELS, luxel + 4);
+    float half_width = max(length(normal), 0.001);
+    normal /= half_width;
+    uint spot = floatBitsToUint(number_at(LUXELS, luxel + 7));
+    vec3 aside = normalize(cross(normal, abs(normal.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 across = cross(normal, aside);
+    vec4 arrived = vec4(0.0);
+    float all = 0.0;
+    for (int number = 0; number < 4; number++) {
+        uint wall = NUMBERS_OF_WALL * face + 5 * number;
+        if (number_at(WALLS, wall + 4) < 0.0) {
+            break;
+        }
+        vec3 lamp = triple(WALLS, wall);
+        float size = number_at(WALLS, wall + 3) > 2.5 ? PIECE : BULB;
+        for (int n = 0; n < PLACES_OF_LUXEL; n++) {
+            vec2 at = (vec2(n & 3, n >> 2) - 1.5) / 2.0 * half_width;
+            vec3 from = place + at.x * aside + at.y * across + OFF_MODEL * normal;
+            vec3 way = lamp - from;
+            float distance = max(length(way), 1.0);
+            way /= distance;
+            float end = distance - AT_LAMP;
+            // The lamp is as large as `way_to` takes it, or it would hide itself where only its middle is seen.
+            // Each place looks at another part of it.
+            float part = float(7 * n & 15), turn = 2.399963 * part;
+            vec3 side = normalize(cross(way, abs(way.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+            way += size / distance * sqrt((part + 0.5) / 16.0) * (cos(turn) * side + sin(turn) * cross(way, side));
+            if (end <= 0.0 || !is_dark(from, normalize(way), end, MAP)) {
+                arrived[number] += 1.0 / float(PLACES_OF_LUXEL);
+            }
+        }
+        all += arrived[number] * number_at(LUXELS, luxel + 8 + number);
+    }
+    // There cannot have been more of them than there is light. Something that rays do not know has kept a part
+    // off, and does so still: the lamps are as much weaker here.
+    uint strength = uint(255.0 / max(all, 1.0) + 0.5);
+    uint result = 2 * ((spot >> 16) * reach.width + (spot & 0xffff));
+    results[REACHED].at[result] = face + 1 | strength << 24;
+    results[REACHED].at[result + 1] = packUnorm4x8(arrived);
+}

@@ -1,0 +1,11 @@
+[package]
+name = "headwater-test-game"
+description = "Writes a small made-up game for tests, so they need no bought game"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lzma-rs = "0.3.0"

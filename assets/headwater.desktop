@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Headwater
+Comment=Plays Half-Life 2 from your own copy
+Comment[ru]=Запускает Half-Life 2 из вашей копии игры
+Exec=headwater
+Icon=headwater
+Categories=Game;ActionGame;

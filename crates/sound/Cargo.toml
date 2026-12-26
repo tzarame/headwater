@@ -1,0 +1,19 @@
+[package]
+name = "headwater-sound"
+description = "Decides what is heard in a map and mixes it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam = "0.34.4"
+headwater-files = { path = "../files" }
+headwater-formats = { path = "../formats" }
+headwater-game = { path = "../game" }
+headwater-movement = { path = "../movement" }
+headwater-world = { path = "../world" }
+
+[dev-dependencies]
+headwater-test-game = { path = "../test-game" }

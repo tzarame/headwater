@@ -1,0 +1,18 @@
+[package]
+name = "headwater-world"
+description = "Holds a loaded map and answers questions about it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam = "0.34.4"
+headwater-files = { path = "../files" }
+headwater-formats = { path = "../formats" }
+
+[dev-dependencies]
+headwater-game = { path = "../game" }
+headwater-movement = { path = "../movement" }
+headwater-test-game = { path = "../test-game" }

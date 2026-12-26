@@ -1,0 +1,44 @@
+schema: spec-driven
+
+context: |
+  Language: Russian
+  All artifacts must be written in Russian.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Проект: Headwater, открытая замена движка Source. Пользователь указывает папку купленной игры, движок
+  её запускает. Совместимость по файлам игры, а не по готовым библиотекам (client, server).
+  Первая игра: Half-Life 2, но движок к ней не привязан.
+  Редактор карт делается отдельно, но движок обязан открывать карты, собранные в нём.
+
+  Решения владельца: Rust; Vulkan напрямую, без wgpu; открытые компоненты, где они подходят; один
+  исходный код для x86_64 и ARM64 и для разных платформ. Консоль RG35XX H: самая слабая цель, а не главная.
+
+  Чистая разработка:
+  - Можно: публичные описания форматов, наблюдение за купленной игрой, изучение её файлов данных.
+  - Файлы игры никогда не попадают в репозиторий.
+  - Нельзя: разбирать программные файлы игры; открывать любой утёкший код Valve;
+    открывать код Source SDK, XSourceEngine и чужих редакторов карт при написании описаний и движка.
+  - Описание поведения с источниками пишет одна сессия, код по нему пишет другая.
+  - Каких мест и источников нельзя касаться, полностью записано в AGENTS.md; прочитать его до начала работы.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

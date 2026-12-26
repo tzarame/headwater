@@ -1,0 +1,16 @@
+[package]
+name = "headwater-formats"
+description = "Decodes the data formats used by Source games"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+crc32fast = "1.5.6"
+lzma-rs = "0.3.0"
+nanomp3-core = { version = "0.2.0", default-features = false }
+
+[dev-dependencies]
+headwater-test-game = { path = "../test-game" }

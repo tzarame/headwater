@@ -1,0 +1,19 @@
+[package]
+name = "headwater-movement"
+description = "Moves the player through the map"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam = "0.34.4"
+headwater-world = { path = "../world" }
+parry3d-f64 = { version = "0.31.1", default-features = false, features = ["alloc", "required-features", "std"] }
+
+[dev-dependencies]
+headwater-files = { path = "../files" }
+headwater-game = { path = "../game" }
+headwater-formats = { path = "../formats" }
+headwater-test-game = { path = "../test-game" }

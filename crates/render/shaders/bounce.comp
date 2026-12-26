@@ -1,0 +1,63 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+// Where the light of shots, flames and the beam meets walls, once for each frame. All pixels ask for the
+// same 16 places of each source, see `bounce_at` in `surface.glsl`.
+
+#include "tree.glsl"
+
+// One group for each source, the beam last.
+layout(local_size_x = 16) in;
+
+// The same buffers. Must match `rays.rs`.
+layout(std430, set = 3, binding = 3) writeonly buffer Results {
+    vec4 at[];
+} results[BUFFERS];
+
+// Must match `Bounce` in `rays.rs`.
+layout(push_constant) uniform Beam {
+    vec3 place;
+    // 0 if there is no beam.
+    float reach;
+    vec3 way;
+    // Half of its width at a distance of 1.
+    float wide;
+} beam;
+
+void main() {
+    uint number = gl_WorkGroupID.x;
+    float turn = float(gl_LocalInvocationID.x);
+    vec3 lamp = beam.place, way;
+    // How far it shines, and a sixteenth of the directions into which it does stands for all of them after
+    // `soft.frag` has brought 16 pixels together.
+    float reach = beam.reach, angle;
+    if (number < shining_count) {
+        lamp = shining[number].place;
+        reach = shining[number].radius;
+        // To all sides alike.
+        float up = (turn + 0.5) / 8.0 - 1.0, around = 2.399963 * turn;
+        way = vec3(sqrt(1.0 - up * up) * vec2(cos(around), sin(around)), up);
+        angle = 4.0 * 3.14159265;
+    } else {
+        way = normalize(beam.way + beam.wide * (across(beam.way) * disc_at(turn)));
+        angle = 3.14159265 * beam.wide * beam.wide;
+    }
+    uint first = (16 * number + gl_LocalInvocationID.x) * NUMBERS_OF_BOUNCE / 4;
+    Hit hit;
+    Record own;
+    if (reach <= 0.0 || !is_stopped(lamp, way, reach, DARKENS, hit, own)) {
+        results[BOUNCES].at[first] = vec4(0.0);
+        return;
+    }
+    uvec3 at = corners(own, hit.triangle);
+    vec3 shares = all_shares(hit.shares);
+    vec3 facing = normal_at(own, things[hit.thing], hit.triangle, at, shares);
+    float area = angle * hit.distance * hit.distance / max(-dot(facing, way), 0.1);
+    float glow;
+    vec3 color = pow(painted_at(own, at, shares, 4.0, glow).rgb, vec3(SCREEN)) * own.color.rgb;
+    results[BOUNCES].at[first] = vec4(lamp + way * hit.distance, area);
+    results[BOUNCES].at[first + 1] = vec4(facing, 0.0);
+    results[BOUNCES].at[first + 2] = vec4(color, 0.0);
+}

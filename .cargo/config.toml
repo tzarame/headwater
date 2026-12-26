@@ -1,0 +1,6 @@
+[alias]
+xtask = "run --quiet --locked --package xtask --"
+
+[env]
+CMAKE_TOOLCHAIN_FILE_x86_64_unknown_linux_gnu = { value = "crates/platform/sdl.cmake", relative = true }
+CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_gnu = { value = "crates/platform/sdl-windows.cmake", relative = true }
