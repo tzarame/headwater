@@ -551,7 +551,100 @@ fn the_crowbar_reaches_as_far_as_it_is_long() {
     assert_eq!(swing(54.0), (4, 4));
     // The box around the end of the crowbar reaches 8 farther than its middle.
     assert_eq!(swing(63.0), (4, 4));
-    assert_eq!(swing(66.0), (3, 0));
+    assert_eq!(swing(65.0), (3, 0));
+}
+
+/// The player stands on a grate at the bottom of a shaft, 64 by 40, and can only get on down through it.
+#[test]
+fn the_crowbar_breaks_what_the_player_stands_on() {
+    let shaft = vec![
+        [[-60.0, -60.0, 100.0], [-32.0, 60.0, 182.0]],
+        [[32.0, -60.0, 100.0], [60.0, 60.0, 182.0]],
+        [[-32.0, -60.0, 100.0], [32.0, -20.0, 182.0]],
+        [[-32.0, 20.0, 100.0], [32.0, 60.0, 182.0]],
+    ];
+    let grate = vec![[[-32.0, -20.0, 99.0], [32.0, 20.0, 100.0]]];
+    // As near as that the blow would reach it, were the grate not there.
+    let below = vec![[[-32.0, -20.0, 90.0], [32.0, 20.0, 94.0]]];
+    const BELOW: Pairs = &[
+        ("classname", "func_breakable"),
+        ("model", "*2"),
+        ("OnBreak", "a,Below,,0,-1"),
+    ];
+    let models = [grate, below];
+    for (crouch, yaw, pitch) in [false, true]
+        .into_iter()
+        .flat_map(|crouch| [0.0, 90.0, 180.0, 270.0].map(|yaw| (crouch, yaw)))
+        .flat_map(|(crouch, yaw)| [75.0, 89.0].map(|pitch| (crouch, yaw, pitch)))
+    {
+        let mut play = play(
+            shaft.clone(),
+            &models,
+            &[PLANK, BELOW],
+            &[(1, 1.0), (2, 1.0)],
+        );
+        let top = DVec3::Z * 100.1;
+        play.player.teleport(top, DVec3::ZERO, &play.game.world);
+        hold(&mut play, "weapon_crowbar");
+        let controls = Controls {
+            crouch,
+            ..look(pitch, yaw, 0.0)
+        };
+        play.run(controls, 1.0);
+        assert!(play.player.feet().z > 99.0);
+        press(&mut play, controls, 0.5);
+        let what = format!("{crouch} {yaw} {pitch}");
+        assert_eq!(play.count("a.broken()"), 1, "{what}");
+        assert_eq!(play.count("a.below()"), 0, "{what}");
+        assert!(play.player.feet().z < 95.0, "{what}");
+    }
+}
+
+#[test]
+fn a_blow_reaches_no_farther_ahead_when_one_looks_down() {
+    // The box around the end would reach a wall at 64, and nothing behind that.
+    for pitch in [0.0, 15.0, 30.0, 45.0, 60.0] {
+        let wall = vec![vec![[[64.5, -50.0, -60.0], [70.0, 50.0, 100.0]]]];
+        let mut play = play(Vec::new(), &wall, &[PLANK], &[(1, 500.0)]);
+        hold(&mut play, "weapon_crowbar");
+        let events = press(&mut play, look(pitch, 0.0, 0.0), 0.5);
+        let own = strikes(&events);
+        assert!(own.iter().all(|strike| strike.thing.is_none()), "{pitch}");
+    }
+}
+
+#[test]
+fn a_ceiling_over_the_head_takes_no_blow() {
+    let low = vec![[[-50.0, -50.0, 72.0], [50.0, 50.0, 80.0]]];
+    let mut play = play(low, &plank(60.0), &[PLANK], &[(1, 500.0)]);
+    hold(&mut play, "weapon_crowbar");
+    // Only the box gets to the plank.
+    let events = press(&mut play, IDLE, 0.5);
+    let things = strikes(&events)
+        .into_iter()
+        .map(|strike| strike.thing.is_some());
+    assert_eq!(things.collect::<Vec<_>>(), [true]);
+}
+
+#[test]
+fn a_grate_stops_a_blow_and_no_bullet_and_a_barrier_for_the_player_stops_neither() {
+    const GRATE: u32 = 0x8;
+    const PLAYERCLIP: u32 = 0x10000;
+    let meets = |contents: u32, class: &str| {
+        let wall = vec![[[30.0, -50.0, 0.0], [32.0, 50.0, 100.0]]];
+        let mut play = unarmed(wall, &plank(40.0), &[PLANK], &[(1, 500.0)], |map| {
+            // The first one is the lid over everything.
+            map.brushes[1].contents = contents;
+        });
+        play.game.kit.weapons = [(class.to_owned(), 18)].into();
+        hold(&mut play, class);
+        let own = strikes(&press(&mut play, IDLE, 0.5))[0];
+        (own.place.x.round(), own.thing.is_some())
+    };
+    assert_eq!(meets(GRATE, "weapon_crowbar"), (30.0, false));
+    assert_eq!(meets(GRATE, "weapon_pistol"), (40.0, true));
+    assert_eq!(meets(PLAYERCLIP, "weapon_crowbar"), (40.0, true));
+    assert_eq!(meets(PLAYERCLIP, "weapon_pistol"), (40.0, true));
 }
 
 #[test]

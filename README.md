@@ -22,6 +22,8 @@ Headwater finds the game by itself. If not, drop the folder "Half-Life 2" on its
 
 Something wrong? Press F8 in the game: it saves a report and sends nothing by itself.
 
+**Please do not send code** from Valve's leaks, the Source SDK or other Source engines, and do not paste it into issues.
+
 ## More
 
 - [Guide in Russian](README.ru.md): what works, keys, gamepad, troubleshooting

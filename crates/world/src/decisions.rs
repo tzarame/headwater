@@ -62,9 +62,10 @@ pub const ZOOM_TURNS: f32 = 0.35;
 
 // Weapons (4.4).
 
-/// How far the crowbar reaches from the eyes, and the side of the box that is tried if a ray meets
-/// nothing. M2.
+/// How far the crowbar reaches from the eyes, how much farther straight down, and the side of the box that is
+/// tried if a ray meets nothing. M2.
 pub const CLUB_REACH: f64 = 56.0;
+pub const CLUB_STOOPS: f64 = 20.0;
 pub const CLUB_WIDTH: f64 = 16.0;
 /// Until the next blow after a hit and after a miss, if there are no movements that tell it. M2.
 pub const CLUB_HIT_TIME: f64 = 0.50;

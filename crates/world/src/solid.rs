@@ -94,6 +94,8 @@ pub struct Solids {
     /// Pieces that stop bodies but no blows and no bullets: grates and walls only for the player. By
     /// number of the entity, `None` for the world, and of the piece.
     pub sieves: HashSet<(Option<usize>, usize)>,
+    /// Those of them that are no grates: they stop only who walks, and no blow.
+    pub fences: HashSet<(Option<usize>, usize)>,
     /// Those that hide nobody: the same, but not all of them, and panes of glass.
     pub panes: HashSet<(Option<usize>, usize)>,
     /// Those of `pieces` on which one stands on the sand of antlions, see [`sand`].
@@ -134,6 +136,7 @@ impl Solids {
         let _ = builder.report_sunken_ground();
         let mut solids = builder.finish(is_complete);
         solids.sieves = without(map, &solids, SOLID | WINDOW);
+        solids.fences = without(map, &solids, STOPS_THINGS);
         solids.panes = without(map, &solids, SOLID | OPAQUE);
         solids.sand = sand::pieces(map, &solids, &models.sand);
         solids.vehicles = models.vehicles.clone();
@@ -242,6 +245,7 @@ impl<'a> Builder<'a> {
             parts: self.parts,
             entity_parts: self.entity_parts,
             sieves: HashSet::new(),
+            fences: HashSet::new(),
             panes: HashSet::new(),
             sand: HashSet::new(),
             warnings,

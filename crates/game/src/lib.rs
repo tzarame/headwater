@@ -478,6 +478,8 @@ pub struct Game {
     supplied: BTreeSet<Id>,
     /// See [`Solids::sieves`].
     sieves: HashSet<(Option<usize>, usize)>,
+    /// See [`Solids::fences`].
+    fences: HashSet<(Option<usize>, usize)>,
     /// See [`Solids::panes`].
     panes: HashSet<(Option<usize>, usize)>,
     /// See [`Solids::sand`].
@@ -753,6 +755,7 @@ impl Game {
             supplied: BTreeSet::new(),
             things: BTreeSet::new(),
             sieves: solids.sieves,
+            fences: solids.fences,
             panes: solids.panes,
             sand: solids.sand,
             breath: dangers::Breath::default(),

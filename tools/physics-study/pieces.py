@@ -266,7 +266,7 @@ def share(game, maps, broken):
                 modes[e.kind, e.keys.get("performancemode", "-")] += 1
             if e.kind == "func_breakable":
                 b = struct.unpack_from("<6f", m.data, m.lumps[14][0] + 48 * int(e.keys["model"][1:]))
-                given[split(b[k + 3] - b[k] - 2 for k in range(3))] += 1
+                given[split(b[k + 3] - b[k] for k in range(3))] += 1
     print("  our rule for the walls, pieces: walls", sorted(given.items()), "performancemode", dict(modes))
     assert split((1, 1, 1)) == 2 and split((2, 40, 60)) == 8 and split((8, 4096, 4096)) == 10
     assert not {k for k in modes if k[1] not in "-01"}

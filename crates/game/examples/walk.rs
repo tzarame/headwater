@@ -53,6 +53,9 @@
 //! shoots: the player shoots at the nearest enemy in sight with what the map has given, about as well as
 //! people do, and strikes only when no round is left. What has to break and can only be seen is shot at, too.
 //! With `+weapon_rpg` the player also hunts gunships, and fetches rockets from the crates of the map.
+//! mortal: harm counts, unlike in all other walks. The player goes for medicine when hurt, and after a death on
+//! from where something was reached last, as from a save. After three deaths there no harm is the end until something
+//! else is reached.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -296,6 +299,18 @@ struct Walk {
     hunts: u32,
     /// Where the player looks with something before the gravity gun.
     carries: Option<f32>,
+    /// With `mortal`.
+    life: Option<Life>,
+}
+
+/// What it takes to go on after a death, and how often that has happened since it was saved.
+struct Life {
+    map: Rc<Map>,
+    solids: Solids,
+    saved: Vec<u8>,
+    times: u32,
+    /// What the player has gone to already, whether it was of use or not.
+    seen: HashSet<Id>,
 }
 
 /// Where the gun points, how far beside its goal it is meant to, and until when nobody takes another one.
@@ -879,8 +894,10 @@ impl Walk {
             "inside of something at {feet}"
         );
         self.time += 0.01;
-        // Signals of the map can change it too.
-        self.logic.kit.health = PLENTY;
+        if self.life.is_none() {
+            // Signals of the map can change it too.
+            self.logic.kit.health = PLENTY;
+        }
         let mut lost = 0.0;
         for (id, event) in self.logic.events() {
             if let Some(there) = self.logic.whereabouts(*id) {
@@ -911,13 +928,90 @@ impl Walk {
             camera.look(&self.logic, self.time, &eyes);
         }
         self.lost += lost;
-        // Whoever dies goes on from the last quiet place, only that the map does not begin anew.
-        if lost >= 100.0 {
+        if self.logic.is_dead() {
+            self.begin_again();
+        } else if self.life.is_none() && lost >= 100.0 {
+            // Whoever dies goes on from the last quiet place, only that the map does not begin anew.
             let feet = self.quiet.pop().unwrap_or(feet);
             self.player.teleport(feet, DVec3::ZERO, &self.logic.world);
             self.deaths += 1;
             println!("{:7.1} s  dies, goes on from {feet:.0}", self.time);
         }
+    }
+
+    /// Saves the game, but not when the next blow could be the end.
+    fn keep(&mut self) {
+        let life = self.life.as_mut();
+        if life.is_some() {
+            self.logic.kit.health = self.logic.kit.health.min(100.0);
+        }
+        let is_well = self.logic.kit.health >= 50.0;
+        let Some(life) = life.filter(|life| is_well || life.saved.is_empty()) else {
+            return;
+        };
+        // Not everything can be saved at any time. Then the last one stays.
+        if let Ok(saved) = self.logic.save(&self.player) {
+            (life.saved, life.times) = (saved, 0);
+        }
+    }
+
+    /// Goes to the things that lie near. What crates and enemies leave is no goal of the map.
+    fn gather(&mut self) {
+        while let Some(life) = &self.life {
+            let (feet, entities) = (self.player.feet(), &self.logic.map().entities);
+            let is_new = |own: &headwater_game::Placed| {
+                let class = entities.get(own.entity).map(Entity::class);
+                let is_item =
+                    class.is_some_and(|class| items::is_item(&String::from_utf8_lossy(class)));
+                let way = own.origin - feet;
+                is_item
+                    && !life.seen.contains(&own.id)
+                    && way.length() < 160.0
+                    && way.z.abs() < 40.0
+            };
+            let near = self.logic.placed(1.0).filter(is_new);
+            let near = near.map(|own| (own.id, own.origin));
+            let near = near.min_by(|a, b| a.1.distance(feet).total_cmp(&b.1.distance(feet)));
+            let Some((id, there)) = near else {
+                return;
+            };
+            self.life.as_mut().map(|life| life.seen.insert(id));
+            if self
+                .logic
+                .world
+                .is_open(self.player.eyes(), there + DVec3::Z * 4.0)
+            {
+                self.go_straight([there.x, there.y], 8.0);
+            }
+        }
+    }
+
+    fn begin_again(&mut self) {
+        self.deaths += 1;
+        let life = self.life.as_mut().expect("nobody else can die");
+        life.times += 1;
+        life.seen.clear();
+        let (timing, arms) = (
+            std::mem::take(&mut self.logic.timing),
+            self.logic.arms.clone(),
+        );
+        println!("{:7.1} s  dies with {:?}", self.time, self.logic.kit);
+        (self.logic, self.player) = Logic::restore(
+            life.map.clone(),
+            life.solids.clone(),
+            timing,
+            arms,
+            &life.saved,
+        )
+        .unwrap();
+        self.logic.is_traced = true;
+        if life.times > 3 {
+            println!("{:7.1} s  gets help, or there is no end", self.time);
+            self.logic.kit.health = PLENTY;
+        }
+        self.carries = None;
+        let feet = self.player.feet();
+        println!("{:7.1} s  goes on from {feet:.0}", self.time);
     }
 
     fn rest(&mut self, seconds: f64) {
@@ -2790,7 +2884,7 @@ fn main() {
     let is_map = |text: &&String| {
         !text.contains(['=', ',', '#'])
             && !text.starts_with(['-', '+'])
-            && !["on", "signals", "straight", "shoots"].contains(&text.as_str())
+            && !["on", "signals", "straight", "shoots", "mortal"].contains(&text.as_str())
     };
     let route: Vec<_> = [first]
         .into_iter()
@@ -2840,7 +2934,10 @@ fn main() {
             stage.read_way(file.as_ref());
         }
         let start = stage.walk.player.feet();
-        stage.walk.logic.kit.health = PLENTY;
+        match stage.walk.life {
+            Some(_) => stage.walk.keep(),
+            None => stage.walk.logic.kit.health = PLENTY,
+        }
         if let Some(person) = rest.iter().find_map(|text| text.strip_prefix("near=")) {
             stage.walk.stay_near(person, 2.0 * PATIENCE);
             return;
@@ -2858,7 +2955,9 @@ fn main() {
         if !is_there && next.is_some() && rest.iter().any(|text| text == "on") {
             is_there = stage.jump_to_exit();
         }
-        stage.walk.logic.kit.health = 100.0;
+        if stage.walk.life.is_none() {
+            stage.walk.logic.kit.health = 100.0;
+        }
         table.push(format!(
             "{name:<20} {start:>22.0} {result:<8} {feet:>22.0} {time:>6.0} s  took {:.0} s\n    {:?}, \
              harm {:.0}, deaths {}",
@@ -3063,6 +3162,13 @@ impl Stage {
             ..PLACEHOLDERS
         };
         let mut timing = Some(timing);
+        let life = rest.iter().any(|text| text == "mortal").then(|| Life {
+            map: map.clone(),
+            solids: solids.clone(),
+            saved: Vec::new(),
+            times: 0,
+            seen: HashSet::new(),
+        });
         let (mut logic, player) = if let Some((luggage, player, Some(back))) = &arrival {
             let (timing, arms) = (timing.take().unwrap(), models.arsenal.clone());
             Logic::come_back(map.clone(), solids, timing, arms, back, luggage, player).unwrap()
@@ -3168,6 +3274,7 @@ impl Stage {
             quiet: Vec::new(),
             hunts: 0,
             carries: None,
+            life,
         };
         let places = rest
             .iter()
@@ -3457,6 +3564,16 @@ impl Stage {
                 last_news = walk.time;
                 continue;
             }
+            walk.gather();
+            if walk.life.is_some() && walk.logic.kit.health < 50.0 {
+                let is_there: HashSet<_> = walk.logic.placed(1.0).map(|own| own.entity).collect();
+                for goal in goals.iter_mut() {
+                    let heals = ["item_healthkit", "item_healthvial"];
+                    if heals.iter().any(|class| goal.name.starts_with(class)) {
+                        goal.is_done = !is_there.contains(&goal.entity);
+                    }
+                }
+            }
             let (nodes, best) = walk.explore(goals, looks);
             if nodes.len() > largest + 200 {
                 println!("{:7.1} s  {} places can be reached", walk.time, nodes.len());
@@ -3575,6 +3692,7 @@ impl Stage {
                 walk.climbs.clear();
             }
             walk.quiet.push(feet);
+            walk.keep();
             let (kind, min, max) = (goal.kind, goal.min, goal.max);
             // What was in the way before can be gone now.
             for exit in goals.iter_mut().filter(|goal| goal.kind == Kind::Exit) {

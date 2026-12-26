@@ -41,7 +41,7 @@ keep!(state Game {
     persons, searchlights, dogs, boats, tanks, mans, laser, bombs, rollers, hoppers, apcs, turrets, finders, mortars, canisters, launchers, nests, cameras, beams, squad, sensors, ride, ropes, relations,
 } left {
     // From the map and the files. `find_plays` looks there for scenes.
-    map, seal, entities, shapes, clips, holds, matter, magnetic, vehicles, sieves, panes, sand, limits, hints, timing, arms, passages,
+    map, seal, entities, shapes, clips, holds, matter, magnetic, vehicles, sieves, fences, panes, sand, limits, hints, timing, arms, passages,
     // For one step, and empty after it.
     moved, brought, jump, chain, events, clatter, has_new_ladders, wants, struck, blast_reach,
     // For the log.

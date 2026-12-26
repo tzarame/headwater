@@ -6,10 +6,10 @@ use headwater_movement::{Body, Hit, PLACEHOLDERS, Player};
 use headwater_world::arms::{Arsenal, Weapon};
 use headwater_world::decisions::{
     AR2_SPREAD, BALL_CHARGES, BALL_FIRES, BULLET_RANGE, CHOICE_TIME, CLICK_TIME, CLUB_HIT_TIME,
-    CLUB_MISS_TIME, CLUB_REACH, CLUB_WIDTH, CROSSBOW_LOADS, DRAW_TIME, LEAVES_AT, LEAVES_HAND,
-    LOBBED, LOOKS_DOWN, PISTOL_FASTEST, PISTOL_HELD, PISTOL_SPREAD, PULLED_BACK, RELOAD_TIME,
-    REVOLVER_CALM, REVOLVER_EVERY, REVOLVER_SPREAD, ROLLED, ROW_ENDS, SHELL_PAUSE, SHELL_SPEED,
-    SMG_EVERY, SMG_ROW, SMG_SPREAD, THROW_TIME, THROWN,
+    CLUB_MISS_TIME, CLUB_REACH, CLUB_STOOPS, CLUB_WIDTH, CROSSBOW_LOADS, DRAW_TIME, LEAVES_AT,
+    LEAVES_HAND, LOBBED, LOOKS_DOWN, PISTOL_FASTEST, PISTOL_HELD, PISTOL_SPREAD, PULLED_BACK,
+    RELOAD_TIME, REVOLVER_CALM, REVOLVER_EVERY, REVOLVER_SPREAD, ROLLED, ROW_ENDS, SHELL_PAUSE,
+    SHELL_SPEED, SMG_EVERY, SMG_ROW, SMG_SPREAD, THROW_TIME, THROWN,
 };
 use headwater_world::figures::InHands;
 use headwater_world::keep;
@@ -663,16 +663,30 @@ impl Game {
     fn swing(&mut self, number: usize, player: &Player, look: [f32; 2]) {
         self.sound(number, "single_shot");
         self.make_noise(Noise::Blow, player.feet());
-        let way = ahead(look) * CLUB_REACH;
+        let ahead = ahead(look);
+        // Who strikes at the floor bends down.
+        let way = ahead * (CLUB_REACH + CLUB_STOOPS * ahead.z.min(0.0).powi(2));
         let club = Body {
             width: CLUB_WIDTH,
             height: CLUB_WIDTH,
         };
-        let met = [BULLET, club].into_iter();
-        let met = met
-            .filter_map(|body| self.trace(body, player.eyes(), way))
-            .next();
-        let Some(strike) = met else {
+        let eyes = player.eyes();
+        let meets = |body: Body| {
+            let hits = self
+                .world
+                .all_on_way(body, eyes - DVec3::Z * body.height / 2.0, way);
+            // Not a low ceiling, which the box touches before it moves. Grates stop a blow, unlike a bullet.
+            let stops = |hit: &&Hit| {
+                let entity = self.owner(hit.mover);
+                hit.share > 0.0 && !self.fences.contains(&(entity, hit.piece))
+            };
+            let hit = hits.iter().find(stops)?;
+            Some(Strike {
+                way,
+                ..self.struck(hit, eyes + way * hit.share, body)
+            })
+        };
+        let Some(strike) = meets(BULLET).or_else(|| meets(club)) else {
             let time = self.move_hands("act_vm_misscenter", CLUB_MISS_TIME);
             self.enter(State::Strikes, time);
             return;
