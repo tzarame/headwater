@@ -269,7 +269,7 @@ cargo run --release -p headwater-game --example fall -- "/games/Half-Life 2" hl2
 ```
 
 Сесть в катер карты, проехать прямо или по точкам и вылезти: как глубоко он сидит, как быстро едет, где остановился. С
-`random=600,1` вместо этого десять минут нажимаются случайные клавиши:
+`random=600,1` вместо этого десять минут нажимаются случайные клавиши. `before=2.5` садится через 2,5 с, а не через 10:
 
 ```sh
 cargo run --release -p headwater-game --example drive -- "/games/Half-Life 2" hl2 d1_canals_06 11000,9100

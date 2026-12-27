@@ -15,7 +15,7 @@ use headwater_world::solid::{EntityShape, Solids};
 use headwater_world::vehicles::{BOOM, CRANE, JEEP, MAGNET, Vehicle};
 use headwater_world::{placement, ropes};
 
-use common::{IDLE, Play, assert_close, assert_near, text};
+use common::{Boxes, IDLE, Play, assert_close, assert_near, text};
 
 const CRANE_: usize = 1;
 const MAGNET_: usize = 2;
@@ -26,6 +26,16 @@ const HANGS: [f64; 3] = [0.0, 703.0, 1163.0];
 
 /// A crane whose boom points along y, its magnet, and one thing on the floor: what that is, and where.
 fn play(load: &[(&str, &str)], magnet: &[(&str, &str)], others: &[&[(&str, &str)]]) -> Play {
+    play_in(Vec::new(), load, magnet, others)
+}
+
+/// The same with walls.
+fn play_in(
+    walls: Boxes,
+    load: &[(&str, &str)],
+    magnet: &[(&str, &str)],
+    others: &[&[(&str, &str)]],
+) -> Play {
     let crane = [
         ("classname", CRANE),
         ("targetname", "crane"),
@@ -55,7 +65,8 @@ fn play(load: &[(&str, &str)], magnet: &[(&str, &str)], others: &[&[(&str, &str)
     let floor = [[-4000.0, -4000.0, -64.0], [4000.0, 4000.0, 0.0]];
     // What gets out of the map is gone.
     let sky = [[-4000.0, -4000.0, 3000.0], [4000.0, 4000.0, 3064.0]];
-    let map = map_of_boxes(&[vec![floor, sky]], &text(&entities)).encode();
+    let walls = [vec![floor, sky], walls].concat();
+    let map = map_of_boxes(&[walls], &text(&entities)).encode();
     let map = Map::read(&map).unwrap();
     let mut solids = Solids::new(&map, &Models::default());
     let shapes = [
@@ -92,8 +103,12 @@ fn play(load: &[(&str, &str)], magnet: &[(&str, &str)], others: &[&[(&str, &str)
     if map.entities[LOAD].class() == JEEP.as_bytes() {
         solids.vehicles.insert(LOAD, Rc::new(Vehicle::buggy()));
     }
-    if map.entities[LOAD].get("model") == Some(b"models/metal.mdl") {
+    let is_model = |own: &str| map.entities[LOAD].get("model") == Some(own.as_bytes());
+    if is_model(METAL) || is_model(HEAVY) {
         solids.magnetic.insert(LOAD);
+    }
+    if is_model(HEAVY) {
+        solids.matter.get_mut(&LOAD).unwrap().mass = 1300.0;
     }
     let is_weight = |own: &Entity| own.get("targetname") == Some(b"weight");
     if let Some(entity) = map.entities.iter().position(is_weight) {
@@ -116,6 +131,8 @@ fn barrel<'a>(model: &'a str, origin: &'a str) -> [(&'a str, &'a str); 4] {
 }
 
 const METAL: &str = "models/metal.mdl";
+/// As the car with its weight.
+const HEAVY: &str = "models/heavy.mdl";
 
 fn place(play: &Play, entity: usize) -> DAffine3 {
     let Some(own) = play.seen(entity).pop() else {
@@ -292,10 +309,8 @@ fn other_things_do_not_stick() {
     }
 }
 
-/// `d2_coast_01`: the driver fetches the car with the player in it, brings it to its goal, waits there with it
-/// for 2.5 seconds, and lets it fall. It turns over on its way down.
-#[test]
-fn a_driver_does_what_signals_ask() {
+/// The driver of `d2_coast_01` fetches the car and brings it to its goal.
+fn driven(walls: Boxes) -> Play {
     let car = [
         ("classname", JEEP),
         ("targetname", "jeep"),
@@ -347,7 +362,14 @@ fn a_driver_does_what_signals_ask() {
     ];
     let only_cars = [("spawnflags", "16")];
     let others: [&[_]; 6] = [&driver, &goal, &flip, &auto, &weight, &tie];
-    let mut play = play(&car, &only_cars, &others);
+    play_in(walls, &car, &only_cars, &others)
+}
+
+/// `d2_coast_01`: the driver fetches the car with the player in it, brings it to its goal, waits there with it
+/// for 2.5 seconds, and lets it fall. It turns over on its way down.
+#[test]
+fn a_driver_does_what_signals_ask() {
+    let mut play = driven(Vec::new());
     let mut seen = Vec::new();
     for _ in 0..6000 {
         play.step(IDLE, false);
@@ -397,4 +419,36 @@ fn a_magnet_does_not_swing_for_long() {
             "{way} {takes}: {up:.1} up, {aside:.1} aside"
         );
     }
+}
+
+/// The player sits locked up in the car. So the driver lets go of it whatever comes: if it cannot get down to
+/// the goal, and if something lies on it that the magnet meets first.
+#[test]
+fn a_driver_does_not_wait_for_ever() {
+    let below_the_goal = [[-1600.0, -900.0, 480.0], [-500.0, 300.0, 500.0]];
+    let on_the_car = [[-100.0, 650.0, 160.0], [100.0, 850.0, 180.0]];
+    for (wall, latest) in [(below_the_goal, 60.0), (on_the_car, 90.0)] {
+        let mut play = driven(vec![wall]);
+        play.wait(latest);
+        assert_eq!(play.count("dropped.trigger()"), 1, "{wall:?}");
+    }
+}
+
+/// A crane that is turned to and fro makes its load turn over. That is over soon.
+#[test]
+fn a_load_that_turns_over_calms() {
+    let mut play = play(&barrel(HEAVY, "0 660 0"), &[], &[]);
+    play.wait(4.5);
+    click(&mut play);
+    play.wait(12.0);
+    assert_eq!(play.count("attached.trigger()"), 1);
+    drive(&mut play, 1.0, 0.0, 6.0);
+    for way in [1.0, -1.0].repeat(5) {
+        drive(&mut play, 0.0, way, 1.5);
+    }
+    play.wait(8.0);
+    let was = origin(&play, LOAD);
+    play.wait(0.1);
+    let speed = origin(&play, LOAD).distance(was) / 0.1;
+    assert!(speed < 20.0, "{speed}");
 }

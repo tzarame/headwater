@@ -400,6 +400,7 @@ impl Game {
 
     /// Motors turn, and springs that only pull do nothing while they hang loose.
     pub(crate) fn drive_joints(&mut self) {
+        self.bodies.held.clear();
         for id in &self.joints {
             let object = self.objects.get_mut(id).expect("they go together");
             let Kind::Joint(joint) = &mut object.kind else {
@@ -408,6 +409,11 @@ impl Game {
             let Some(handle) = joint.handle else {
                 continue;
             };
+            // Whoever lives can break the others.
+            if joint.strength == [0.0; 2] {
+                let held = self.bodies.holds_fast(handle);
+                self.bodies.held.extend(held);
+            }
             if let Some(motor) = joint.motor.as_mut().filter(|motor| motor.is_on) {
                 let speed = motor.go_on().to_radians();
                 self.bodies.turn(handle, Some(speed));

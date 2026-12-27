@@ -4,7 +4,7 @@
 //! nothing in it.
 //!
 //! cargo run --release -p headwater-game --example drive -- <GAME_FOLDER> <GAME> <MAP> [X,Y]...
-//!     [X,Y>X,Y>...]... [away=UNITS] [random=SECONDS,SEED] [fine] [signals] [guns] [light] [where=NAME]... [trail=NAME]... [reload=SECONDS]... [-NAME] [#NUMBER.KEY=VALUE] [at=X,Y:NAME.INPUT]...
+//!     [X,Y>X,Y>...]... [away=UNITS] [random=SECONDS,SEED] [before=SECONDS] [fine] [signals] [guns] [light] [where=NAME]... [trail=NAME]... [reload=SECONDS]... [-NAME] [#NUMBER.KEY=VALUE] [at=X,Y:NAME.INPUT]...
 //!     [foot=X,Y,Z[:SECONDS]]... [push=X,Y,Z[:TIMES]]... [shoot=X,Y,Z]...
 //!     [stand=X,Y,Z]... [crane=NAME,THING,X,Y]... [picture=SECONDS:X,Y,Z:PITCH,YAW:FILE]...
 //!     [picture=SECONDS:eyes:FILE]... [to <MAP> ...]...
@@ -23,6 +23,7 @@
 //!     player stands, walks to where nothing is between them.
 //! After both it walks back to the boat and gets in, before the next point.
 //! random=SECONDS,SEED: presses random keys for so long instead, and tells what goes wrong.
+//! before=SECONDS: gets in so long after the boat has come down, and not after 10 seconds.
 //! signals: every signal is printed.
 //! light: with the lamp of the boat on.
 //! guns: with a gun on the boat the player shoots at the nearest enemy in sight all the way. Tells for how long
@@ -108,6 +109,8 @@ const BACKS: usize = 4;
 /// A buggy that backs out less far than this is held fast, and is pushed so often at most.
 const HELD_FAST: f64 = 40.0;
 const PUSHES_FREE: usize = 12;
+/// For so many seconds it tries to get out of what is locked.
+const LOCKED_UP: usize = 90;
 /// How often another way is looked for from where it is stuck.
 const TRIES: usize = 14;
 /// So many seconds.
@@ -808,19 +811,22 @@ impl Drive {
 
 /// What cannot be done from the boat.
 impl Drive {
+    /// Gets out, or waits until that is possible: the crane of `d2_coast_01` carries whoever sits there.
     fn leave(&mut self) {
-        if self.logic.ridden().is_none() {
-            return;
+        for _ in 0..LOCKED_UP {
+            if self.logic.ridden().is_none() {
+                return;
+            }
+            while self.player.velocity().length() > 10.0 {
+                let brakes = Controls {
+                    up: 1.0,
+                    ..Controls::default()
+                };
+                self.step(brakes, false);
+            }
+            self.step(Controls::default(), true);
+            self.wait(1.0);
         }
-        while self.player.velocity().length() > 10.0 {
-            let brakes = Controls {
-                up: 1.0,
-                ..Controls::default()
-            };
-            self.step(brakes, false);
-        }
-        self.step(Controls::default(), true);
-        self.wait(1.0);
     }
 
     /// Gets out if necessary, and walks there. Tries again if something has moved on the way.
@@ -1274,8 +1280,8 @@ impl Drive {
         }
     }
 
-    /// Waits until the boat rests, and gets in.
-    fn begin(&mut self) {
+    /// Waits until the boat rests, and gets in after so many seconds more.
+    fn begin(&mut self, before: f64) {
         self.wait(0.1);
         if self.boat().is_none() {
             println!("the template of the boat is asked for");
@@ -1284,11 +1290,11 @@ impl Drive {
         }
         self.wait(3.0);
         let (id, first, ..) = self.boat().expect("there is no boat");
-        self.wait(10.0);
+        self.wait(before);
         let (_, rests, nose, tilt) = self.boat().unwrap();
         println!(
             "boat {id} rests at {rests:.1}, nose {:.0}, tilted {tilt:.1}, draught {:.2?}, {:.2} units away from \
-             where it was 10 s before",
+             where it was {before} s before",
             nose.to_angle().to_degrees(),
             self.draught(rests),
             rests.distance(first)
@@ -1488,7 +1494,8 @@ fn main() {
         println!("== {map}");
         let mut drive = Drive::open(&mut game, map, rest, before.take());
         if is_first {
-            drive.begin();
+            let wait = rest.iter().find_map(|text| text.strip_prefix("before="));
+            drive.begin(wait.map_or(10.0, |text| text.parse().unwrap()));
         } else {
             let count = drive.logic.placed(1.0);
             let count = count.filter(|own| is_driven(&drive.map.entities[own.entity]));

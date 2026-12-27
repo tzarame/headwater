@@ -14,8 +14,8 @@ use crate::boat::{Wheel, wrapped};
 use crate::bodies::{Handle, JointHandle, Link, NO_CORNERS};
 use crate::decisions::{
     BOOM_GOES, CABLE_GIVES, CABLE_GOES, CRANE_STARTS_IN, CRANE_TURNS, CREAKS_EVERY,
-    DRIVER_STARTS_IN, GRAVITY, LONGEST_CABLE, MAGNET_CALMS, MAGNET_IS_CALM, SETS_DOWN_FROM,
-    WINCH_PULLS,
+    DRIVER_LOSES_PATIENCE, DRIVER_STARTS_IN, GRAVITY, LONGEST_CABLE, MAGNET_CALMS, MAGNET_IS_CALM,
+    SETS_DOWN_FROM, WINCH_PULLS,
 };
 use crate::object::{Id, Keys, Kind};
 use crate::signals::steps;
@@ -102,10 +102,12 @@ struct Errand {
     /// This thing has to be fetched. `None`: the load has to go to this place.
     fetches: Option<Id>,
     to: DVec3,
+    /// From this step on the driver goes on even if the magnet does not hang still above the goal.
+    late: u64,
     /// It waits there until this step and lets go then.
     waits: Option<u64>,
 }
-keep!(struct Errand { driver, fetches, to, waits });
+keep!(struct Errand { driver, fetches, to, late, waits });
 
 impl Crane {
     pub(crate) fn new() -> Self {
@@ -169,6 +171,7 @@ impl Game {
                 driver,
                 fetches: (input == "forcepickup").then_some(goal),
                 to,
+                late: self.now + steps(DRIVER_LOSES_PATIENCE),
                 waits: None,
             });
         }
@@ -400,6 +403,9 @@ impl Game {
                         Some(goal) => {
                             let mut touched = touched.into_iter();
                             let is_met = touched.any(|own| own == goal || self.are_tied(own, goal));
+                            // In the end it takes it through whatever lies on it.
+                            let is_late = crane.errand.is_some_and(|own| self.now >= own.late);
+                            let is_met = is_met || is_late;
                             Some(goal).filter(|goal| is_met && self.sticks(magnet, *goal))
                         }
                         None => touched.into_iter().find(|own| self.sticks(magnet, *own)),
@@ -416,16 +422,17 @@ impl Game {
         self.bodies.hang(rope, end, crane.cable, winds);
     }
 
-    /// It loses speed against the end of the boom, which moves with this one, and so does its load.
+    /// It loses speed against the end of the boom, which moves with this one, and so does its load: each from its
+    /// own. When both turn around each other, what slows down one of them would drive the other one.
     fn calm_magnet(&mut self, crane: &Crane, body: Handle, goes: DVec3) {
         if self.bodies.is_asleep(body) {
             return;
         }
         let load = crane.load.and_then(|load| self.objects.get(&load)?.body);
         let share = MAGNET_CALMS * self.bodies.pace();
-        let change = (goes - self.bodies.velocity(body)).with_z(0.0) * share;
         for body in [Some(body), load].into_iter().flatten() {
             let (along, around) = (self.bodies.velocity(body), self.bodies.spin(body));
+            let change = (goes - along).with_z(0.0) * share;
             self.bodies.set_velocity(body, along + change, around);
         }
     }
@@ -477,10 +484,13 @@ impl Game {
             return;
         };
         let driver = errand.driver;
+        let is_there = is_there || self.now >= errand.late;
+        // The cable has had the time to go all the way down and up again since then.
+        let gives_up = self.now >= errand.late + steps(2.0 * LONGEST_CABLE / CABLE_GOES);
         if errand.fetches.is_some() {
-            if crane.load.is_some() {
+            if crane.load.is_some() || gives_up {
                 // The way back up is over.
-                if crane.cable <= crane.rest + CABLE_GIVES {
+                if crane.cable <= crane.rest + CABLE_GIVES || gives_up {
                     crane.errand = None;
                     self.fire(driver, "OnPickedUpObject", "", driver);
                 }
@@ -505,7 +515,7 @@ impl Game {
         let [min, max] = self.box_of(load);
         let height = min.midpoint(max).z - errand.to.z;
         crane.moves = Cable::Falls;
-        if height <= SETS_DOWN_FROM || crane.cable >= crane.rest + LONGEST_CABLE {
+        if height <= SETS_DOWN_FROM || crane.cable >= crane.rest + LONGEST_CABLE || gives_up {
             crane.moves = Cable::Stays;
             let entity = self.objects.get(&driver).map(|own| own.entity);
             let entity = entity.map(|own| &self.entities[own]);

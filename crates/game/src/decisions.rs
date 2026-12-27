@@ -675,6 +675,9 @@ pub const CRANE_STARTS_IN: f64 = 0.5;
 /// OUR CHOICE: the driver of `d2_coast_01` takes more time for that. Otherwise the load swings so far that it is
 /// not above its goal for a long time.
 pub const DRIVER_STARTS_IN: f64 = 4.0;
+/// OUR CHOICE: after so long the driver no longer waits for the magnet to hang still above the goal. Half a turn
+/// takes 11 seconds and the swing after it five, and this is twice that. The player sits locked up in the load.
+pub const DRIVER_LOSES_PATIENCE: f64 = 30.0;
 /// The cable goes down and up so fast, and down so far.
 pub const CABLE_GOES: f64 = 300.0;
 pub const LONGEST_CABLE: f64 = 1500.0;

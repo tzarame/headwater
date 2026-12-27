@@ -177,6 +177,8 @@ pub struct Bodies {
     pub driven: BTreeSet<Id>,
     /// The same for those that an engine pushes in this step, like a cart on its rail.
     pub pulled: BTreeSet<Id>,
+    /// Those that the map holds fast for good. Nobody who lives moves them: both would push without end.
+    pub held: BTreeSet<Id>,
     /// The faces of those that were in water, in their own space, and their volume.
     faces: HashMap<Handle, (Vec<[DVec3; 3]>, f64)>,
     /// The thinnest extent of each dynamic body's shape, cached for [`Self::needs_ccd`].
@@ -227,6 +229,7 @@ fn limb_of(shape: &Collider) -> Option<Limb> {
 struct Rules<'a> {
     apart: &'a BTreeSet<[Number; 2]>,
     driven: [&'a BTreeSet<Id>; 2],
+    held: &'a BTreeSet<Id>,
     below_player: Option<Id>,
     /// While everything steps on the spot, see [`Bodies::revive`]: pairs that touch already, and whether
     /// one of both pushes the other. All others meet only in the next real step.
@@ -271,13 +274,19 @@ impl PhysicsHooks for Rules<'_> {
             let own = contacts.colliders.get(*own);
             own.is_some_and(|own| own.collision_groups().memberships.contains(PERSON))
         };
-        if let Some(own) = sides.iter().position(is_person)
+        let bodies = [contacts.rigid_body1, contacts.rigid_body2];
+        let is_held = |own: usize| {
+            let other = bodies[1 - own].and_then(|body| contacts.bodies.get(body));
+            other.is_some_and(|body| self.held.contains(&(body.user_data as Id)))
+        };
+        if let Some((own, is_held)) =
+            (sides.iter().position(is_person)).map(|own| (own, is_held(own)))
             && let Some(contacts) = contacts.rigid_mut()
         {
             // Nothing moves those who live, but they do not hold down what they stand on: a headcrab on a
             // wreck pressed it to the floor with the weight of another one.
             let below = from_library(*contacts.normal) * if own == 0 { 1.0 } else { -1.0 };
-            if below.z < -STANDS_ON {
+            if below.z < -STANDS_ON || is_held {
                 contacts.solver_contacts.clear();
             }
         }
@@ -639,6 +648,7 @@ impl Bodies {
             apart: BTreeSet::new(),
             driven: BTreeSet::new(),
             pulled: BTreeSet::new(),
+            held: BTreeSet::new(),
             faces: HashMap::new(),
             thickness: HashMap::new(),
             below_player: None,
@@ -1350,6 +1360,7 @@ impl Bodies {
         let rules = Rules {
             apart: &self.apart,
             driven: [&self.driven, &self.pulled],
+            held: &self.held,
             below_player: self.below_player,
             on_the_spot: None,
             strikes: Mutex::default(),
@@ -1676,6 +1687,16 @@ impl Bodies {
         joints.attached_joints(body).next().is_some()
     }
 
+    /// The loose thing that a joint ties to something that no force moves, so that nothing is left free.
+    pub fn holds_fast(&self, joint: JointHandle) -> Option<Id> {
+        let joint = self.world.impulse_joints.get(joint)?;
+        let is_rigid = joint.data.locked_axes == JointAxesMask::LOCKED_FIXED_AXES;
+        let mut ends = [joint.body1(), joint.body2()];
+        ends.sort_by_key(|end| self.is_loose(*end));
+        let holds = is_rigid && !self.is_loose(ends[0]) && self.is_loose(ends[1]);
+        holds.then(|| self.id(ends[1]))
+    }
+
     /// Force and torque that a joint holds now, `None` if it is gone together with one of its ends.
     pub fn load(&self, joint: JointHandle) -> Option<[f64; 2]> {
         let impulses = self.world.impulse_joints.get(joint)?.impulses;
@@ -1701,7 +1722,14 @@ impl Bodies {
     /// Ties two things together where they are, and what stops them now stops them later, too. Things that the map
     /// ties go through what they are sunk into at first: something heavy that comes down on a thing presses it into
     /// its floor as well, and it would fall through that when it is free again.
+    ///
+    /// The first one passes for good through what is tied to the second one. It can have pressed itself into that, and
+    /// then the joints and the contact would push against each other without end: all three get faster and faster.
     pub fn seize(&mut self, [one, other]: [Handle; 2]) -> JointHandle {
+        let ties = self.world.impulse_joints.attached_joints(other);
+        let tied = ties.map(|(a, b, ..)| if a == other { b } else { a });
+        let tied: Vec<_> = tied.filter(|own| self.is_loose(*own)).collect();
+        tied.into_iter().for_each(|own| self.keep_apart([one, own]));
         let fresh = self.fresh.clone();
         let at = self.place(one);
         let joint = self.join([Some(one), Some(other)], at, &Link::Rigid, false);
@@ -2078,6 +2106,29 @@ mod tests {
         bodies.step();
         bodies.wake(vehicle);
         assert!(bodies.needs_ccd());
+    }
+
+    /// The car of `d2_coast_01`, the weight that the map ties to it, and the magnet of the crane, which has pressed
+    /// itself into that. Nobody touches them, and they began to turn all the same, without end.
+    #[test]
+    fn what_is_seized_does_not_drive_itself() {
+        let mut bodies = Bodies::new(&[]);
+        let at = |height: f64| DAffine3::from_translation(DVec3::Z * height);
+        let mut add = |[x, y, z]: [f64; 3], height: f64, mass: f64| {
+            let shape = [block([x, y], [-z, z])];
+            let matter = Matter { mass, ..MATTER };
+            bodies.add_loose(1, &shape, at(height), &matter, &LOOSE)
+        };
+        let car = add([30.0, 80.0, 20.0], 0.0, 1000.0);
+        let weight = add([25.0, 25.0, 20.0], 40.0, 300.0);
+        let magnet = add([56.0, 59.0, 78.0], 134.0, 1000.0);
+        bodies.join([Some(weight), Some(car)], at(40.0), &Link::Rigid, false);
+        bodies.seize([magnet, car]);
+        for _ in 0..500 {
+            bodies.step();
+        }
+        let spin = bodies.spin(car).length();
+        assert!(spin < 0.01, "{spin}");
     }
 
     /// The examples of the description.

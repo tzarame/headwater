@@ -609,7 +609,7 @@ fn nobody_drives_before_sitting() {
     assert!(speed(&play) > 100.0, "{}", speed(&play));
 }
 
-/// `Lock`, `TurnOff` and walls on all sides keep the player inside, and `ExitVehicle` throws out.
+/// `Lock` and walls on all sides keep the player inside, `TurnOff` does not, and `ExitVehicle` throws out.
 #[test]
 fn one_stays_in_if_there_is_no_way_out() {
     let boat = &[("origin", "0 0 1"), ("targetname", "boat")];
@@ -633,19 +633,22 @@ fn one_stays_in_if_there_is_no_way_out() {
     play.game.signal("boat", "Unlock");
     play.wait(0.1);
     get_in(&mut play);
-    for [shut, open] in [["Lock", "Unlock"], ["TurnOff", "TurnOn"]] {
-        play.game.signal("boat", shut);
-        play.wait(0.1);
-        play.step(IDLE, true);
-        assert!(refused(&play), "{shut}");
-        play.run(drive(1.0, 0.0), 2.0);
-        assert!(play.player.is_seated());
-        let does_drive = speed(&play) > 100.0;
-        assert_eq!(does_drive, shut == "Lock");
-        play.run(Controls { up: 1.0, ..IDLE }, 2.0);
-        play.game.signal("boat", open);
-        play.wait(0.1);
-    }
+    play.game.signal("boat", "Lock");
+    play.wait(0.1);
+    play.step(IDLE, true);
+    assert!(refused(&play));
+    play.run(drive(1.0, 0.0), 2.0);
+    assert!(play.player.is_seated() && speed(&play) > 100.0);
+    play.run(Controls { up: 1.0, ..IDLE }, 2.0);
+    play.game.signal("boat", "Unlock");
+    play.game.signal("boat", "TurnOff");
+    play.run(drive(1.0, 0.0), 2.0);
+    assert!(play.player.is_seated() && speed(&play) < 100.0);
+    // `d2_coast_01` turns the buggy on again only when the player has got out.
+    play.step(IDLE, true);
+    play.wait(2.0);
+    assert!(play.game.ridden().is_none());
+    get_in(&mut play);
     play.game.signal("boat", "ExitVehicle");
     play.wait(0.05);
     assert!(play.game.ridden().is_none() && !play.player.is_seated());

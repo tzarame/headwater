@@ -126,7 +126,7 @@ keep!(struct Kept {
 
 impl Bodies {
     pub fn kept(&self) -> Kept {
-        // What a step leaves behind of these is nothing.
+        // What a step leaves behind of these is nothing, and `held` is found anew in each.
         debug_assert!(self.pressed.is_empty() && self.pulled.is_empty());
         let Self {
             world,
@@ -137,6 +137,7 @@ impl Bodies {
             below_player,
             driven,
             pulled: _,
+            held: _,
             faces: _,
             thickness: _,
             fresh,
@@ -488,6 +489,7 @@ impl Bodies {
         let rules = Rules {
             apart: &self.apart,
             driven: [&self.driven, &self.pulled],
+            held: &self.held,
             below_player: self.below_player,
             on_the_spot: Some(met),
             strikes: Mutex::default(),

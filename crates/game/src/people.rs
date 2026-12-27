@@ -1125,6 +1125,7 @@ impl Game {
                 let is_own = errand.by == id;
                 if !is_own && errand.held == steps(PATIENCE_WITH_PEOPLE) {
                     self.go_past(id, &mut errand, player);
+                    self.go_around(id, &mut errand);
                 }
                 let has_waited = |seconds: f64| errand.held > steps(seconds);
                 let is_hidden = || {
@@ -1181,6 +1182,19 @@ impl Game {
         errand.way.splice(..next, past);
         errand.lengths = lengths(&errand.way);
         (errand.gone, errand.held) = (0.0, 0);
+    }
+
+    /// If a vehicle has come into the way of somebody, there may be another one.
+    fn go_around(&mut self, id: Id, errand: &mut Errand) {
+        let here = self.objects[&id].place.translation;
+        let (_, ahead) = errand.at(errand.gone);
+        if self.is_past_vehicles(here, here + ahead * WALKER.width) {
+            return;
+        }
+        if let Some((way, _)) = self.way_to(here, errand.goal, None) {
+            errand.lengths = lengths(&way);
+            (errand.way, errand.gone) = (way, 0.0);
+        }
     }
 
     /// One step along the way. Returns how much of a walk there should be now, from 0 to 1.
@@ -1244,7 +1258,7 @@ impl Game {
         wanted
     }
 
-    /// Whether the player, somebody else or a closed door is in the way.
+    /// Whether the player, somebody else, a vehicle or a closed door is in the way.
     fn is_blocked(
         &self,
         id: Id,
@@ -1275,7 +1289,8 @@ impl Game {
             let kind = self.objects.get(id).map(|object| &object.kind);
             matches!(kind, Some(Kind::Door(door)) if !door.stands_open())
         };
-        if self.acting.iter().filter(is_closed).any(is_in_way) {
+        let closed = self.acting.iter().filter(is_closed);
+        if closed.chain(self.vehicles()).any(is_in_way) {
             return true;
         }
         for other in self.people.iter().filter(|other| is_in_way(other)) {

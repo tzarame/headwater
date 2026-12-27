@@ -899,7 +899,7 @@ impl Game {
         };
         let (id, phase) = (ride.boat, ride.phase);
         let boat = self.boats.get(&id);
-        let is_free = boat.is_some_and(|boat| !boat.is_locked && boat.is_on);
+        let is_free = boat.is_some_and(|boat| !boat.is_locked);
         if phase != Phase::Sits {
             return;
         }

@@ -83,11 +83,12 @@ impl Game {
         };
         let up = DVec3::Z * above_ground.unwrap_or_default();
         let ends = [from, to].map(|end| nodes_near(graph, end - up, 0, NODES_OF_ENEMIES));
-        way_over_nodes(graph, ends, |node, leads_away| {
+        let is_open = |node, leads_away| {
             let end = if leads_away { from } else { to };
             Some(self.can_fly(body, end, node + up))
-        })
-        .map(|way| way.into_iter().map(|node| node + up).collect())
+        };
+        way_over_nodes(graph, |_, _| true, ends, is_open)
+            .map(|way| way.into_iter().map(|node| node + up).collect())
     }
 
     /// Whether nothing but people is between two places for the middle of a body.
@@ -165,9 +166,10 @@ fn nodes_near(graph: &Graph, there: DVec3, turn: usize, count: usize) -> Vec<(f6
 /// The places of the nodes on the shortest way over the links, from one of the first nodes to one of
 /// the second ones. To look whether one can get somewhere takes long, so `is_open` is only asked about
 /// the ends of the best way, with `true` for its start, and without those that are closed there is
-/// another best way. It answers `None` to give up.
+/// another best way. It answers `None` to give up. `leads`: whether a link between two places can be used now.
 fn way_over_nodes(
     graph: &Graph,
+    leads: impl Fn(DVec3, DVec3) -> bool,
     [mut starts, mut ends]: [Vec<(f64, usize)>; 2],
     is_open: impl Fn(DVec3, bool) -> Option<bool>,
 ) -> Option<Vec<DVec3>> {
@@ -175,8 +177,10 @@ fn way_over_nodes(
         |node: usize| place_of(graph, node).expect("links only lead to nodes that are used");
     let mut neighbors = vec![Vec::new(); graph.nodes.len()];
     for [a, b] in &graph.links {
-        neighbors[*a].push(*b);
-        neighbors[*b].push(*a);
+        if leads(place(*a), place(*b)) {
+            neighbors[*a].push(*b);
+            neighbors[*b].push(*a);
+        }
     }
     let mut open = None;
     loop {
@@ -485,6 +489,19 @@ impl Game {
         )
     }
 
+    /// What can be driven. It does not get out of the way of people: they go around it.
+    pub(crate) fn vehicles(&self) -> impl Iterator<Item = &Id> {
+        self.boats.keys().chain(self.apcs.keys())
+    }
+
+    /// Whether no vehicle stands between two places for the feet.
+    pub(crate) fn is_past_vehicles(&self, from: DVec3, to: DVec3) -> bool {
+        let (body, step) = above_steps();
+        let movers = self.vehicles().filter_map(|id| self.objects.get(id)?.mover);
+        let mut solid = movers.filter(|mover| self.world.is_solid(*mover));
+        !solid.any(|own| (self.world.meet(own, body, from + step, to - from)).is_some())
+    }
+
     fn way_around(
         &self,
         floors: &[usize],
@@ -505,7 +522,8 @@ impl Game {
         let ends = ends.map(|(end, turn)| nodes_near(graph, end, turn, tried_nodes));
         // Where nobody gets to at all, every node would be tried. The next search begins with others.
         let left = Cell::new(enemy.map_or(usize::MAX, |_| STRIDES_OF_ENEMIES));
-        let mut corners = way_over_nodes(graph, ends, |node, leads_away| {
+        let leads = |a, b| self.is_past_vehicles(a, b);
+        let mut corners = way_over_nodes(graph, leads, ends, |node, leads_away| {
             let (a, b, within) = if leads_away {
                 (from, node, 1.0)
             } else {
@@ -561,13 +579,14 @@ impl Game {
     }
 
     /// Does something as if everything that opens, moves or walks were out of the way: scenes open
-    /// their doors in time, and people wait in front of them (5.2). Except for what is kept. Tells
-    /// which of these things are large enough to stand on.
+    /// their doors in time, and people wait in front of them (5.2). Except for vehicles and for what is
+    /// kept. Tells which of these things are large enough to stand on.
     fn without_openings<T>(
         &mut self,
         is_kept: impl Fn(Id, &Object) -> bool,
         act: impl FnOnce(&Self, &[usize]) -> T,
     ) -> T {
+        let vehicles: Vec<_> = self.vehicles().collect();
         let is_opening = |(id, object): (&Id, &Object)| {
             let is_open = self.people.contains(id)
                 || matches!(
@@ -584,6 +603,7 @@ impl Game {
             object
                 .mover
                 .filter(|mover| is_open && self.world.is_solid(*mover) && !is_kept(*id, object))
+                .filter(|_| !vehicles.contains(&id))
         };
         let openings: Vec<_> = self.objects.iter().filter_map(is_opening).collect();
         openings
